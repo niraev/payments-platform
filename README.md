@@ -49,7 +49,7 @@ The other four alerts (many errors, slow requests, fraud check down, books not c
 
 ![Grafana dashboard after the drill: all services answering, no open alerts, and the webhook that was given up and then repaired](docs/dashboard.png)
 
-This picture was taken by CI after the drill. The green bump at the bottom right is the webhook from step 2: given up, then sent again.
+This picture was taken by CI after the drill. The bump in "Webhook queue" is the webhook from step 2: given up, then sent again.
 
 ## Decisions
 
