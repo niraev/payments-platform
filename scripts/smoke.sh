@@ -34,13 +34,28 @@ wait_until 60 all_up || { echo "FAILED  Prometheus sees $(query 'sum(up{job="pay
 echo "ok  Prometheus reads all 5 pods"
 
 echo "Closed doors"
-# Tries a connection from a pod, and says what happened.
-try() { # try <namespace> <labels> <host> <port>
-  kube -n "$1" run "try-$RANDOM" --rm -i --quiet --restart Never --image postgres:16-alpine --labels "$2" --overrides \
-    '{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":70,"seccompProfile":{"type":"RuntimeDefault"}}}}' \
-    --override-type strategic -- sh -c "nc -z -w 3 $3 $4 && echo open || echo closed" 2>/dev/null
+# try <namespace> <host> <port>: starts a small pod there, prints open or closed
+try() {
+  local pod="try-$RANDOM"
+  kube -n "$1" apply -f - >/dev/null <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: $pod}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext: {runAsNonRoot: true, runAsUser: 70, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: try
+      image: postgres:16-alpine
+      command: [sh, -c, "nc -z -w 3 $2 $3 && echo open || echo closed"]
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+YAML
+  kube -n "$1" wait pod "$pod" --for 'jsonpath={.status.phase}=Succeeded' --timeout 60s >/dev/null
+  kube -n "$1" logs "$pod"
+  kube -n "$1" delete pod "$pod" --wait=false >/dev/null
 }
-# The first two must be open, or "closed" below would prove nothing.
-check "a pod in payments reaches the ledger" "$(try default run=x ledger.payments 80 >/dev/null; try payments run=x ledger 80)" open
-check "a pod outside payments does not" "$(try default run=x ledger.payments 80)" closed
-check "only the services reach the database" "$(try payments run=x postgres 5432)" closed
+# The first one must be open, or "closed" below would prove nothing.
+check "a pod in payments reaches the ledger" "$(try payments ledger 80)" open
+check "a pod outside payments does not" "$(try default ledger.payments 80)" closed
+check "a pod that isn't one of the services can't reach the database" "$(try payments postgres 5432)" closed
