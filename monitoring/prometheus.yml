@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+rule_files: [alerts.yml]
+scrape_configs:
+  - job_name: payments
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: {names: [payments]}
+    relabel_configs:
+      # Only pods that say they have metrics, and only their metrics port.
+      - {source_labels: [__meta_kubernetes_pod_label_metrics], regex: "true", action: keep}
+      - {source_labels: [__meta_kubernetes_pod_container_port_name], regex: metrics, action: keep}
+      - {source_labels: [__meta_kubernetes_pod_label_app], target_label: service}
+      - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}

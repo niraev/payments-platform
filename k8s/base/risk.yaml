@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: risk
+  labels: {app: risk}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: risk}
+  # This service keeps customers and reserved credit in memory. Two copies would
+  # each have their own list and could both give out the same credit. So there
+  # is one pod, and the old one stops before the new one starts.
+  strategy: {type: Recreate}
+  template:
+    metadata:
+      labels: {app: risk, metrics: "true"}
+    spec:
+      automountServiceAccountToken: false # the app never talks to Kubernetes
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: risk
+          image: risk
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: metrics, containerPort: 9100}
+          env:
+            - {name: METRICS_ADDR, value: ":9100"}
+          # Doesn't check the database on purpose. If the database is down,
+          # restarting every pod would only make things worse.
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {memory: 128Mi} # no CPU limit: it would slow requests down, not protect anyone
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: risk
+spec:
+  selector: {app: risk}
+  ports:
+    - {name: http, port: 80, targetPort: http}

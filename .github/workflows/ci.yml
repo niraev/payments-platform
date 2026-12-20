@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KUBECONFORM: https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with: {terraform_version: 1.17.3, terraform_wrapper: false}
+      - run: curl -sSfL "$KUBECONFORM" | sudo tar xz -C /usr/local/bin kubeconform
+      - name: Manifests and formatting
+        run: make lint
+      - name: Alerts fire when they should
+        run: make test-alerts
+      - name: Terraform against a pretend AWS
+        run: make test-terraform
+
+  cluster:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: helm/kind-action@v1
+        with: {install_only: true, version: v0.33.0}
+      - name: Build, start a cluster, deploy
+        run: make up
+      - name: One purchase through all services
+        run: make smoke
+      - name: Break things and wait for the alerts
+        run: make drill
+      - if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl -n payments get events --sort-by .lastTimestamp | tail -40
+          for d in installments ledger risk merchant; do echo "== $d"; kubectl -n payments logs deployment/$d --tail 30; done
+          kubectl -n monitoring logs deployment/prometheus --tail 30
+          kubectl -n monitoring logs deployment/grafana --tail 30

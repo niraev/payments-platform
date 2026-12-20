@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  labels: {app: ledger}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: ledger}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1} # a new pod must be ready before an old one goes
+  template:
+    metadata:
+      labels: {app: ledger, metrics: "true"}
+    spec:
+      automountServiceAccountToken: false # the app never talks to Kubernetes
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints: # not both pods on one node
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: ledger}}
+      containers:
+        - name: ledger
+          image: ledger
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: metrics, containerPort: 9100}
+          env:
+            - {name: METRICS_ADDR, value: ":9100"}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: databases, key: ledger-url}}
+          # Doesn't check the database on purpose. If the database is down,
+          # restarting every pod would only make things worse.
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {memory: 128Mi} # no CPU limit: it would slow requests down, not protect anyone
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+spec:
+  selector: {app: ledger}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+# When a node is emptied for an update, one pod always stays up.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ledger
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: ledger}

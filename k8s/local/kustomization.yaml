@@ -1,0 +1,29 @@
+# Everything on one computer, in a kind cluster.
+namespace: payments
+resources:
+  - ../base
+  - postgres.yaml
+  - merchant.yaml
+images:
+  - {name: installments, newName: payments/installments, newTag: local}
+  - {name: ledger, newName: payments/ledger, newTag: local}
+  - {name: risk, newName: payments/risk, newTag: local}
+  - {name: merchant, newName: payments/installments, newTag: local}
+patches:
+  # Give up on a webhook after 2 tries, so the drill doesn't take minutes.
+  - target: {kind: Deployment, name: installments}
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: WEBHOOK_MAX_ATTEMPTS, value: "2"}
+configMapGenerator:
+  - name: postgres-init
+    files: [init.sh]
+# Throwaway passwords for a cluster that exists only on this computer.
+secretGenerator:
+  - name: databases
+    literals:
+      - installments-url=postgres://installments:local@postgres:5432/installments?sslmode=disable
+      - ledger-url=postgres://ledger:local@postgres:5432/ledger?sslmode=disable
+  - name: webhook
+    literals: [secret=local-webhook-secret]

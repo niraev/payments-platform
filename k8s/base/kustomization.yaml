@@ -1,0 +1,8 @@
+# The three services, the same everywhere. k8s/local and k8s/aws add the rest.
+namespace: payments
+resources:
+  - namespace.yaml
+  - installments.yaml
+  - ledger.yaml
+  - risk.yaml
+  - network.yaml

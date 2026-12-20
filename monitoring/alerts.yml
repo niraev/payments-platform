@@ -1,0 +1,72 @@
+# Every alert says what customers notice and what to look at first.
+# alerts_test.yml checks that each one fires when it should and stays quiet
+# when it shouldn't.
+groups:
+  - name: services
+    rules:
+      - alert: ServiceDown
+        expr: |
+          (count by (service) (up{job="payments"} == 1) or 0 * group by (service) (up{job="payments"})) == 0
+          or absent(up{service="installments"}) or absent(up{service="ledger"}) or absent(up{service="risk"})
+        for: 30s
+        labels: {severity: page}
+        annotations:
+          summary: "No pod of {{ $labels.service }} is answering"
+          look_at: "kubectl -n payments get pods, then the logs of the last one that stopped"
+
+      - alert: ManyErrors
+        expr: |
+          sum by (service) (rate(http_request_duration_seconds_count{status=~"5.."}[2m]))
+            / sum by (service) (rate(http_request_duration_seconds_count[2m])) > 0.05
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests to {{ $labels.service }} fail"
+          look_at: "The service's log lines with level ERROR. All services at once usually means the database"
+
+      - alert: SlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (service, le) (
+            rate(http_request_duration_seconds_bucket{route!~".*healthz"}[5m]))) > 0.5
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "1 in 20 requests to {{ $labels.service }} takes longer than {{ $value | humanizeDuration }}"
+          look_at: "Slow queries and locks in Postgres"
+
+  - name: money
+    rules:
+      - alert: LedgerIsWrong
+        # No "for": books that don't add up never fix themselves.
+        expr: max by (kind) (abs(ledger_problems)) > 0
+        labels: {severity: page}
+        annotations:
+          summary: "The books don't add up ({{ $labels.kind }}: {{ $value }})"
+          look_at: "GET /trial-balance, then stop payouts until the cause is known"
+
+      - alert: LedgerNotChecked
+        # Without this, a check that stopped running looks like healthy books.
+        expr: time() - max(ledger_last_check_timestamp_seconds) > 600
+        labels: {severity: ticket}
+        annotations:
+          summary: "The books were last checked {{ $value | humanizeDuration }} ago"
+          look_at: "Ledger log lines with 'trial balance'"
+
+      - alert: WebhooksGivenUp
+        # max, not sum: every pod reports the same database.
+        expr: max(outbox_events{status="dead"}) > 0
+        for: 30s
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $value }} webhooks were never delivered, so a store doesn't know about a payment"
+          look_at: "The webhook log in the merchant dashboard. Send them again when the store is back"
+
+      - alert: FraudCheckUnavailable
+        expr: |
+          sum(rate(risk_reasons_total{code="FRAUD_SCORE_UNAVAILABLE"}[5m]))
+            / sum(rate(risk_decisions_total[5m])) > 0.2
+        for: 2m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of checkouts go to manual review because the fraud check is down"
+          look_at: "The fraud provider's status page. Customers still get an answer, but people have to review it"

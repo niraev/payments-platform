@@ -1,0 +1,9 @@
+# The same services on EKS: images from ECR, databases in RDS.
+# Account and region are filled in with "kustomize edit set image".
+namespace: payments
+resources:
+  - ../base
+images:
+  - {name: installments, newName: 000000000000.dkr.ecr.eu-central-1.amazonaws.com/payments/installments, newTag: set-me}
+  - {name: ledger, newName: 000000000000.dkr.ecr.eu-central-1.amazonaws.com/payments/ledger, newTag: set-me}
+  - {name: risk, newName: 000000000000.dkr.ecr.eu-central-1.amazonaws.com/payments/risk, newTag: set-me}

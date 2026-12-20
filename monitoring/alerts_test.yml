@@ -1,0 +1,130 @@
+# Run: promtool test rules monitoring/alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+fuzzy_compare: true
+tests:
+  - name: healthy system, no alerts
+    interval: 15s
+    input_series:
+      - {series: 'up{job="payments",service="installments",pod="i1"}', values: "1x60"}
+      - {series: 'up{job="payments",service="ledger",pod="l1"}', values: "1x60"}
+      - {series: 'up{job="payments",service="risk",pod="r1"}', values: "1x60"}
+      - {series: 'http_request_duration_seconds_count{service="ledger",status="200"}', values: "0+100x60"}
+      - {series: 'http_request_duration_seconds_count{service="ledger",status="500"}', values: "0+1x60"}
+      - {series: 'ledger_problems{kind="drifted_accounts"}', values: "0x60"}
+      - {series: 'ledger_last_check_timestamp_seconds', values: "0+15x60"}
+      - {series: 'outbox_events{status="dead"}', values: "0x60"}
+      - {series: 'outbox_events{status="pending"}', values: "9x60"}
+    alert_rule_test:
+      - {eval_time: 14m, alertname: ServiceDown}
+      - {eval_time: 14m, alertname: ManyErrors}
+      - {eval_time: 14m, alertname: LedgerIsWrong}
+      - {eval_time: 14m, alertname: LedgerNotChecked}
+      - {eval_time: 14m, alertname: WebhooksGivenUp}
+
+  - name: one of two pods down is not an outage, both down is
+    interval: 15s
+    input_series:
+      - {series: 'up{job="payments",service="installments",pod="i1"}', values: "0x40"}
+      - {series: 'up{job="payments",service="installments",pod="i2"}', values: "1x20 0x20"}
+      - {series: 'up{job="payments",service="ledger",pod="l1"}', values: "1x40"}
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ServiceDown
+        exp_alerts: # risk has no pods at all, which must be noticed too
+          - exp_labels: {severity: page, service: risk}
+            exp_annotations:
+              summary: No pod of risk is answering
+              look_at: "kubectl -n payments get pods, then the logs of the last one that stopped"
+      - eval_time: 8m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: {severity: page, service: risk}
+            exp_annotations:
+              summary: No pod of risk is answering
+              look_at: "kubectl -n payments get pods, then the logs of the last one that stopped"
+          - exp_labels: {severity: page, service: installments}
+            exp_annotations:
+              summary: No pod of installments is answering
+              look_at: "kubectl -n payments get pods, then the logs of the last one that stopped"
+
+  - name: errors
+    interval: 15s
+    input_series:
+      - {series: 'http_request_duration_seconds_count{service="ledger",status="200"}', values: "0+90x40"}
+      - {series: 'http_request_duration_seconds_count{service="ledger",status="500"}', values: "0+10x40"}
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ManyErrors
+        exp_alerts:
+          - exp_labels: {severity: page, service: ledger}
+            exp_annotations:
+              summary: 10% of requests to ledger fail
+              look_at: "The service's log lines with level ERROR. All services at once usually means the database"
+
+  - name: a negative difference in the books counts too
+    interval: 15s
+    input_series:
+      - {series: 'ledger_problems{kind="unbalanced_cents",pod="l1"}', values: "0x4 -500x10"}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: LedgerIsWrong}
+      - eval_time: 2m
+        alertname: LedgerIsWrong
+        exp_alerts:
+          - exp_labels: {severity: page, kind: unbalanced_cents}
+            exp_annotations:
+              summary: "The books don't add up (unbalanced_cents: 500)"
+              look_at: "GET /trial-balance, then stop payouts until the cause is known"
+
+  - name: the check of the books stopped
+    interval: 1m
+    input_series:
+      - {series: 'ledger_last_check_timestamp_seconds', values: "0x30"}
+    alert_rule_test:
+      - {eval_time: 9m, alertname: LedgerNotChecked}
+      - eval_time: 15m
+        alertname: LedgerNotChecked
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: The books were last checked 15m 0s ago
+              look_at: "Ledger log lines with 'trial balance'"
+
+  - name: two pods report the same three dead webhooks
+    interval: 15s
+    input_series:
+      - {series: 'outbox_events{status="dead",pod="i1"}', values: "3x20"}
+      - {series: 'outbox_events{status="dead",pod="i2"}', values: "3x20"}
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: WebhooksGivenUp
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: "3 webhooks were never delivered, so a store doesn't know about a payment"
+              look_at: "The webhook log in the merchant dashboard. Send them again when the store is back"
+
+  - name: fraud check down and slow requests
+    interval: 15s
+    input_series:
+      - {series: 'risk_reasons_total{code="FRAUD_SCORE_UNAVAILABLE"}', values: "0+5x60"}
+      - {series: 'risk_decisions_total{outcome="review"}', values: "0+5x60"}
+      - {series: 'risk_decisions_total{outcome="approve"}', values: "0+5x60"}
+      - {series: 'http_request_duration_seconds_bucket{service="risk",route="POST /decisions",le="0.5"}', values: "0+5x60"}
+      - {series: 'http_request_duration_seconds_bucket{service="risk",route="POST /decisions",le="1"}', values: "0+10x60"}
+      - {series: 'http_request_duration_seconds_bucket{service="risk",route="POST /decisions",le="+Inf"}', values: "0+10x60"}
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FraudCheckUnavailable
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: 50% of checkouts go to manual review because the fraud check is down
+              look_at: "The fraud provider's status page. Customers still get an answer, but people have to review it"
+      - eval_time: 12m
+        alertname: SlowRequests
+        exp_alerts:
+          - exp_labels: {severity: ticket, service: risk}
+            exp_annotations:
+              summary: "1 in 20 requests to risk takes longer than 950ms"
+              look_at: "Slow queries and locks in Postgres"

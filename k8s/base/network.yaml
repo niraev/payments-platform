@@ -1,0 +1,35 @@
+# Nothing may talk to these pods unless a rule below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-incoming
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Other pods in this namespace may call the services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-services
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [installments, ledger, risk, merchant]}
+  ingress:
+    - from: [{podSelector: {}}]
+      ports: [{port: http}]
+---
+# Prometheus may read metrics, and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-metrics
+spec:
+  podSelector:
+    matchLabels: {metrics: "true"}
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app: prometheus}}
+      ports: [{port: metrics}]
