@@ -43,7 +43,7 @@ jobs:
         run: |
           kubectl -n monitoring port-forward svc/grafana 3000 >/dev/null &
           npx -y playwright@1.66.1 install --with-deps chromium-headless-shell >/dev/null
-          npx -y playwright@1.66.1 screenshot --viewport-size 1400,1010 --wait-for-timeout 20000 http://localhost:3000 dashboard.png
+          npx -y playwright@1.66.1 screenshot --viewport-size 1400,1120 --wait-for-timeout 20000 "http://localhost:3000/d/payments?kiosk" dashboard.png
       - uses: actions/upload-artifact@v7
         with: {name: dashboard, path: dashboard.png}
       - if: failure()
