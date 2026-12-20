@@ -1,0 +1,17 @@
+# Prometheus may list pods in this namespace to find them. That is all it can do.
+# This belongs here and not in monitoring/, because Kustomize would put it into
+# that namespace and Prometheus would silently find nothing.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus-find-pods
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-find-pods
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: prometheus-find-pods}
+subjects:
+  - {kind: ServiceAccount, name: prometheus, namespace: monitoring}

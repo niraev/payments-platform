@@ -27,6 +27,7 @@ spec:
             - {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}
             - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
             - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
             - {name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /etc/dashboards/payments.json}
           readinessProbe:
             httpGet: {path: /api/health, port: http}

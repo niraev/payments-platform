@@ -6,3 +6,4 @@ resources:
   - ledger.yaml
   - risk.yaml
   - network.yaml
+  - monitoring-access.yaml
