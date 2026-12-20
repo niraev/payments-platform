@@ -47,7 +47,10 @@ An alert that nobody has seen fire is only a guess. So `make drill` breaks the r
 
 The other four alerts (many errors, slow requests, fraud check down, books not checked) are tested with made-up metrics in `monitoring/alerts_test.yml`. That file also checks the opposite: a healthy system raises nothing, and one pod of two going down is not an outage.
 
-DASHBOARD
+![Grafana dashboard after the drill: all services answering, no open alerts, and the webhook that was given up and then repaired](docs/dashboard.png)
+
+This picture was taken by CI after the drill. The green bump at the bottom right is the webhook from step 2: given up, then sent again.
+
 ## Decisions
 
 - **Alerts about money, not only about servers.** All pods can be healthy while the books are wrong. `LedgerIsWrong` pages someone right away, because books that don't add up never fix themselves.
